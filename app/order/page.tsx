@@ -120,6 +120,7 @@ const T = {
     close: "Yopish",
     showMore: "Yana ko'rsatish",
     top50Cat: "TOP 50 mahsulotlar",
+    ummedCat: "Ummed mahsulotlari",
     freeDeliveryNeed: "Toshkent shahar ichida bepul yetkazib berish uchun yana",
     freeDeliveryNeedEnd: "qoldi",
     barFreeNeed: ["Bepul yetkazib berishgacha yana ", " so'm qoldi"],
@@ -189,6 +190,7 @@ const T = {
     close: "Закрыть",
     showMore: "Показать ещё",
     top50Cat: "ТОП 50 товаров",
+    ummedCat: "Товары Ummed",
     freeDeliveryNeed: "До бесплатной доставки по Ташкенту осталось",
     freeDeliveryNeedEnd: "",
     barFreeNeed: ["До бесплатной доставки осталось ", " сум"],
@@ -240,6 +242,11 @@ const CATALOG_CACHE_PREFIX = 'moysklad-order-catalog-v2';
 const INITIAL_PRODUCT_LIMIT = 160;
 const PRODUCT_LIMIT_STEP = 160;
 const TOP50_CAT_ID = '__top50__';
+// Nomida yoki kategoriyasi nomida "Ummed" so'zi bor mahsulotlar uchun virtual kategoriya
+const UMMED_CAT_ID = '__ummed__';
+function isUmmedProduct(p: Product): boolean {
+  return /ummed|уммед/i.test(`${p.name} ${p.categoryName} ${p.rootCategoryName}`);
+}
 // Narxlar *100 birlikda saqlanadi (fmtPrice / 100), shuning uchun 2 000 000 so'm = 200 000 000
 const FREE_DELIVERY_THRESHOLD = 200_000_000;
 const NEW_ARRIVAL_CATEGORY_MARKER = 'Новинки';
@@ -642,6 +649,7 @@ function PromoBanner({ product, onOpenCategory }: { product: Product | null; onO
   const showPromo = !!product && Number.isFinite(end) && active;
 
   const slides = [
+    { key: 'yangi-mahsulotlar', alt: 'Yangi mahsulotlar keldi', desktop: '/images/promo/yangi-mahsulotlar-banner.webp', mobile: '/images/promo/yangi-mahsulotlar-banner-mobile.webp', catId: UMMED_CAT_ID },
     ...(showPromo ? [{ key: 'satellit', alt: product!.name, desktop: '/images/promo/satellit-banner-desktop-v2.webp', mobile: '/images/promo/satellit-banner-mobile-v2.webp', catId: '' }] : []),
     { key: 'dori-qutichalari', alt: 'Ummed dori qutichalari', desktop: '/images/promo/dori-qutichalari-banner.webp', mobile: '/images/promo/dori-qutichalari-banner-mobile.webp', catId: PILLBOX_CAT_ID },
   ];
@@ -1205,6 +1213,7 @@ export function OrderPageContent({
   const selectedCatName = useMemo(() => {
     if (!selectedCat) return '';
     if (selectedCat === TOP50_CAT_ID) return t.top50Cat;
+    if (selectedCat === UMMED_CAT_ID) return t.ummedCat;
     return categories.find(c => c.id === selectedCat)?.name
       || categories.flatMap(c => c.children).find(ch => ch.id === selectedCat)?.name
       || '';
@@ -1217,7 +1226,7 @@ export function OrderPageContent({
     const base = isTop50View ? top50DisplayList : products;
     const filtered = base.filter(p => {
       const matchCat = isTop50View
-        || !selectedCat || !!(p.categoryId && selectedCatDescendants?.has(p.categoryId));
+        || (selectedCat === UMMED_CAT_ID ? isUmmedProduct(p) : !selectedCat || !!(p.categoryId && selectedCatDescendants?.has(p.categoryId)));
       const q = search.toLowerCase();
       const matchSearch = !q || p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q)
         || (p.article || '').toLowerCase().includes(q);
@@ -1684,6 +1693,14 @@ export function OrderPageContent({
                   <span className="flex items-center gap-1.5"><Trophy size={14} />{t.top50Cat}</span>
                   {selectedCat === TOP50_CAT_ID && <ChevronRight size={16} color="#2563EB" />}
                 </button>
+                {/* Ummed mahsulotlari */}
+                <button
+                  onClick={() => { setSelectedCat(UMMED_CAT_ID); setMobileCatOpen(false); }}
+                  className="flex items-center justify-between w-full px-5 py-3.5 text-left"
+                  style={{ borderBottom: '1px solid #F8F8F8', color: selectedCat === UMMED_CAT_ID ? '#FF6B35' : '#374151', fontWeight: selectedCat === UMMED_CAT_ID ? 700 : 500, fontSize: 14 }}>
+                  {t.ummedCat}
+                  {selectedCat === UMMED_CAT_ID && <ChevronRight size={16} color="#FF6B35" />}
+                </button>
                 {categories.map(c => {
                   const isParentActive = selectedCat === c.id;
                   const isChildActive = c.children.some(ch => ch.id === selectedCat);
@@ -1874,6 +1891,18 @@ export function OrderPageContent({
               }}>
               <Trophy size={13} />
               {t.top50Cat}
+            </button>
+
+            {/* Ummed mahsulotlari */}
+            <button
+              onClick={() => setSelectedCat(UMMED_CAT_ID)}
+              className="flex items-center w-full px-3 py-2.5 text-left text-[13px] rounded-xl transition-all mb-0.5"
+              style={{
+                color: selectedCat === UMMED_CAT_ID ? '#FF6B35' : '#555',
+                fontWeight: selectedCat === UMMED_CAT_ID ? 700 : 500,
+                background: selectedCat === UMMED_CAT_ID ? 'rgba(255,107,53,0.08)' : 'transparent',
+              }}>
+              {t.ummedCat}
             </button>
 
             {categories.map(c => {
