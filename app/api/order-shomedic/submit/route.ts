@@ -112,6 +112,9 @@ export async function POST(req: NextRequest) {
     if (customer.company) parts.push(`Firma: ${customer.company}`);
     parts.push(`Tel: ${customer.phone}`);
     if (customer.address) parts.push(`Manzil: ${customer.address}`);
+    // Mijoz kirishda tanlagan narx turi (100% yoki rasrochka)
+    if (body.priceMode === 'installment') parts.push('Narx turi: Rasrochka');
+    else if (body.priceMode === 'full') parts.push('Narx turi: 100%');
     if (body.source === 'telegram') parts.unshift('Buyurtma: Telegram botdan');
     const description = parts.join(' | ');
 

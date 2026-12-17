@@ -251,6 +251,23 @@ function isUmmedProduct(p: Product): boolean {
 const FREE_DELIVERY_THRESHOLD = 200_000_000;
 const NEW_ARRIVAL_CATEGORY_MARKER = 'Новинки';
 
+// Narx turi: mijoz kirishda tanlaydi — 100% to'lov yoki rasrochka.
+// 'full' uchun bo'sh ID yuboriladi: server o'zi "Цена 100%" ni tanlaydi (avvalgi standart).
+type PriceMode = 'full' | 'installment';
+const PRICE_MODE_STORAGE_KEY = 'order-price-mode';
+const INSTALLMENT_PRICE_TYPE_ID = '20c8d4fe-959b-11ee-0a80-083400070914'; // MoySklad: "Цена рассрочка"
+function priceTypeIdFor(mode: PriceMode): string {
+  return mode === 'installment' ? INSTALLMENT_PRICE_TYPE_ID : '';
+}
+function readPriceMode(): PriceMode | null {
+  try {
+    const v = localStorage.getItem(PRICE_MODE_STORAGE_KEY);
+    return v === 'full' || v === 'installment' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 function isNewArrivalProduct(p: Product): boolean {
   return p.categoryName.includes(NEW_ARRIVAL_CATEGORY_MARKER) || p.rootCategoryName.includes(NEW_ARRIVAL_CATEGORY_MARKER);
 }
@@ -909,6 +926,18 @@ export function OrderPageContent({
   const [selectedPriceType, setSelectedPriceType] = useState<PriceType | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [priceMode, setPriceMode] = useState<PriceMode | null>(null);
+  const [priceModeReady, setPriceModeReady] = useState(false);
+  const [priceChooserOpen, setPriceChooserOpen] = useState(false);
+  // Oxirgi so'ralgan narx turi — eskirgan (boshqa narx turidagi) javob ustiga yozmasligi uchun
+  const latestPtIdRef = useRef('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setPriceMode(readPriceMode());
+      setPriceModeReady(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const [selectedCat, setSelectedCat] = useState<string | null>(null); // can be parent or child ID
   const [search, setSearch] = useState('');
@@ -1041,6 +1070,7 @@ export function OrderPageContent({
   }, [formName, formCompany, formPhone, formAddress]);
 
   const loadCatalog = useCallback(async (ptId = '', opts: { background?: boolean } = {}) => {
+    latestPtIdRef.current = ptId;
     if (!opts.background) {
       setLoading(true);
       setLoadError('');
@@ -1050,6 +1080,8 @@ export function OrderPageContent({
       const res = await fetch(url, { cache: 'no-store' });
       const json = await res.json();
       if (json.error) throw new Error(json.error);
+      // Mijoz shu orada narx turini almashtirgan bo'lsa, eski javobni ko'rsatmaymiz
+      if (latestPtIdRef.current !== ptId) return;
       const nextProducts = (json.products || []).filter((p: Product) => p.categoryName !== 'Прочее' && p.rootCategoryName !== 'Прочее');
       const nextCategories = (json.categories || [])
         .filter((c: Category) => c.name !== 'Прочее')
@@ -1070,21 +1102,18 @@ export function OrderPageContent({
     } catch (e: any) {
       // Fon rejimida (keshdan ko'rsatilgandan keyingi yangilanish) xatoni jim yutamiz —
       // foydalanuvchi allaqachon eski (lekin ishlaydigan) ma'lumotni ko'rib turibdi.
-      if (!opts.background) {
+      if (!opts.background && latestPtIdRef.current === ptId) {
         setLoadError(e.message);
         track('catalog_load_failed', { lang });
       }
     } finally {
-      if (!opts.background) setLoading(false);
+      if (!opts.background && latestPtIdRef.current === ptId) setLoading(false);
     }
   }, []);
 
-  // Katalogni ochish: keshda bo'lsa darhol ko'rsatamiz (qayta yuklanmaydi), fon rejimida yangilaymiz.
-  // Kesh bo'lmasa (birinchi tashrif) — oddiy yuklash spinneri bilan.
-  const openCatalog = useCallback(() => {
-    setView('catalog');
-    track('catalog_opened', { lang });
-    const cached = readCatalogCache('');
+  // Tanlangan narx turidagi katalogni ko'rsatish: keshda bo'lsa darhol, fon rejimida yangilanadi
+  const showCatalogFor = useCallback((ptId: string, foreground: boolean) => {
+    const cached = readCatalogCache(ptId);
     if (cached) {
       setProducts(cached.products);
       setCart(prev => reconcileCart(prev, cached.products));
@@ -1092,11 +1121,28 @@ export function OrderPageContent({
       setPriceTypes(cached.priceTypes);
       setSelectedPriceType(cached.selectedPriceType);
       setLoading(false);
-      loadCatalog('', { background: true });
+      loadCatalog(ptId, { background: true });
     } else {
-      loadCatalog('');
+      loadCatalog(ptId, { background: !foreground });
     }
   }, [loadCatalog]);
+
+  // Katalogni ochish: keshda bo'lsa darhol ko'rsatamiz (qayta yuklanmaydi), fon rejimida yangilaymiz.
+  // Kesh bo'lmasa (birinchi tashrif) — oddiy yuklash spinneri bilan.
+  const openCatalog = useCallback(() => {
+    setView('catalog');
+    track('catalog_opened', { lang });
+    showCatalogFor(priceTypeIdFor(readPriceMode() || 'full'), true);
+  }, [showCatalogFor]);
+
+  // Narx turini tanlash/almashtirish: katalog va savatdagi narxlar shu turga o'tadi
+  function choosePriceMode(mode: PriceMode) {
+    try { localStorage.setItem(PRICE_MODE_STORAGE_KEY, mode); } catch {}
+    setPriceMode(mode);
+    setPriceChooserOpen(false);
+    track('price_mode_selected', { mode, lang });
+    showCatalogFor(priceTypeIdFor(mode), view === 'catalog');
+  }
 
   // Kategoriya oynasi ochiqligida orqa fon (mahsulotlar) skroll bo'lmasin
   useEffect(() => {
@@ -1316,6 +1362,7 @@ export function OrderPageContent({
             quantity: i.quantity,
             price: i.product.price,
           })),
+          priceMode: priceMode || 'full',
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -1366,6 +1413,58 @@ export function OrderPageContent({
 
   // ─── LANDING VIEW ─────────────────────────────────────────────────────────
 
+  // Kirishda (yoki sarlavhadagi tugma orqali) narx turini tanlash oynasi
+  function renderPriceChooser() {
+    if (!priceModeReady || (priceMode && !priceChooserOpen)) return null;
+    const options: { mode: PriceMode; title: string; desc: string; color: string; bg: string }[] = lang === 'uz'
+      ? [
+          { mode: 'full', title: "100% to'lov", desc: "To'liq to'lovdagi narxlar", color: '#E8491D', bg: '#FFF0EB' },
+          { mode: 'installment', title: 'Rasrochka', desc: "Bo'lib to'lashdagi narxlar", color: '#3DB851', bg: '#E9F8EC' },
+        ]
+      : [
+          { mode: 'full', title: 'Оплата 100%', desc: 'Цены при полной оплате', color: '#E8491D', bg: '#FFF0EB' },
+          { mode: 'installment', title: 'Рассрочка', desc: 'Цены при оплате в рассрочку', color: '#3DB851', bg: '#E9F8EC' },
+        ];
+    return (
+      <div className="fixed inset-0 z-[90] flex items-center justify-center px-4 bg-black/40 backdrop-blur-[2px]"
+        onClick={() => { if (priceMode) setPriceChooserOpen(false); }}>
+        <div className="relative w-full max-w-sm rounded-3xl bg-white p-6"
+          style={{ boxShadow: '0 24px 60px rgba(0,0,0,0.2)' }}
+          onClick={e => e.stopPropagation()}
+          role="dialog" aria-modal="true">
+          {priceMode && (
+            <button onClick={() => setPriceChooserOpen(false)}
+              className="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:bg-gray-100"
+              aria-label={lang === 'uz' ? 'Yopish' : 'Закрыть'}>
+              <X size={16} />
+            </button>
+          )}
+          <h2 className="text-[18px] font-bold text-gray-900 pr-8">
+            {lang === 'uz' ? 'Narx turini tanlang' : 'Выберите тип цены'}
+          </h2>
+          <p className="text-[13px] text-gray-500 mt-1">
+            {lang === 'uz'
+              ? "Tanlovingizga qarab narxlar ko'rsatiladi. Keyin o'zgartirish mumkin."
+              : 'Цены будут показаны по вашему выбору. Позже можно изменить.'}
+          </p>
+          <div className="mt-5 flex flex-col gap-3">
+            {options.map(o => {
+              const active = priceMode === o.mode;
+              return (
+                <button key={o.mode} onClick={() => choosePriceMode(o.mode)}
+                  className="w-full text-left rounded-2xl px-4 py-3.5 border-2 transition-transform active:scale-[0.98]"
+                  style={{ borderColor: active ? o.color : '#EEEEEE', background: active ? o.bg : '#fff' }}>
+                  <span className="block text-[15px] font-bold" style={{ color: o.color }}>{o.title}</span>
+                  <span className="block text-[12px] text-gray-500 mt-0.5">{o.desc}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (view === 'landing') {
     const cartCount2 = Object.values(cart).reduce((s, i) => s + i.quantity, 0);
     const features = lang === 'uz'
@@ -1393,6 +1492,7 @@ export function OrderPageContent({
     return (
       <div className="min-h-screen relative overflow-hidden bg-white flex flex-col"
         style={{ fontFamily: '"Satoshi", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
+        {renderPriceChooser()}
 
         {/* Dot-grid texture, fading toward edges */}
         <div className="absolute inset-0 pointer-events-none"
@@ -1484,7 +1584,9 @@ export function OrderPageContent({
                 style={{ background: '#E8491D', letterSpacing: '-0.01em', boxShadow: '0 10px 30px -8px rgba(232,73,29,0.55)' }}
                 onMouseEnter={e => (e.currentTarget.style.background = '#3DB851')}
                 onMouseLeave={e => (e.currentTarget.style.background = '#E8491D')}>
-                {lang === 'uz' ? "100% to'lov uchun mahsulotlar ro'yxati" : 'Список товаров для 100% оплаты'}
+                {priceMode === 'installment'
+                  ? (lang === 'uz' ? "Rasrochka uchun mahsulotlar ro'yxati" : 'Список товаров для рассрочки')
+                  : (lang === 'uz' ? "100% to'lov uchun mahsulotlar ro'yxati" : 'Список товаров для 100% оплаты')}
                 <ChevronRight size={17} className="cta-nudge transition-transform duration-200 group-hover:translate-x-1" />
               </button>
 
@@ -1572,7 +1674,7 @@ export function OrderPageContent({
       display: { title: t.onboardingViewTitle, body: t.onboardingViewHint, align: 'right' },
       language: { title: t.onboardingLangTitle, body: t.onboardingLangHint, align: 'right' },
     };
-    const activeOnboarding = showOnboarding && !mobileCatOpen;
+    const activeOnboarding = showOnboarding && !mobileCatOpen && !!priceMode;
     const activeOnboardingIndex = onboardingSteps.indexOf(onboardingStep) + 1;
     const renderOnboardingBubble = (step: OnboardingStep) => {
       if (!activeOnboarding || onboardingStep !== step) return null;
@@ -1650,6 +1752,7 @@ export function OrderPageContent({
 
     return (
       <div className="min-h-screen" style={{ background: '#FAFAFA' }}>
+        {renderPriceChooser()}
         {lightboxProduct && (
           <Lightbox product={lightboxProduct} onClose={() => setLightboxProduct(null)} />
         )}
@@ -1806,6 +1909,18 @@ export function OrderPageContent({
               {renderOnboardingBubble('display')}
             </div>
 
+            {priceMode && (
+              <button onClick={() => setPriceChooserOpen(true)}
+                className="px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] font-bold border ml-1 flex-shrink-0 whitespace-nowrap"
+                style={{
+                  borderColor: priceMode === 'installment' ? '#3DB851' : '#E8491D',
+                  color: priceMode === 'installment' ? '#3DB851' : '#E8491D',
+                  background: '#fff',
+                }}
+                title={lang === 'uz' ? 'Narx turini almashtirish' : 'Сменить тип цены'}>
+                {priceMode === 'installment' ? (lang === 'uz' ? 'Rasrochka' : 'Рассрочка') : '100%'}
+              </button>
+            )}
             <div className={`relative flex-shrink-0 ${activeOnboarding && onboardingStep === 'language' ? 'z-[70]' : ''}`}>
               <button onClick={() => { setLang(l => l === 'uz' ? 'ru' : 'uz'); if (activeOnboarding) nextOnboardingStep(); }}
                 className="px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] font-bold border ml-1"
@@ -1966,7 +2081,7 @@ export function OrderPageContent({
             {loadError && (
               <div className="flex flex-col items-center py-16 gap-4 px-6">
                 <p className="text-[13px] text-red-500 text-center">{t.loadError}</p>
-                <button onClick={() => loadCatalog(selectedPriceType?.id)}
+                <button onClick={() => loadCatalog(priceTypeIdFor(priceMode || 'full'))}
                   className="px-5 py-2.5 rounded-xl text-[13px] font-bold text-white"
                   style={{ background: 'linear-gradient(135deg,#FF6B35,#FF4500)' }}>
                   {t.retry}
