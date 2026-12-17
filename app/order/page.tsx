@@ -1135,6 +1135,14 @@ export function OrderPageContent({
     showCatalogFor(priceTypeIdFor(readPriceMode() || 'full'), true);
   }, [showCatalogFor]);
 
+  // Landingdagi narx tugmalari: tanlovni saqlab, katalogni shu narxlarda ochadi
+  function openCatalogWith(mode: PriceMode) {
+    try { localStorage.setItem(PRICE_MODE_STORAGE_KEY, mode); } catch {}
+    setPriceMode(mode);
+    track('price_mode_selected', { mode, lang });
+    openCatalog();
+  }
+
   // Narx turini tanlash/almashtirish: katalog va savatdagi narxlar shu turga o'tadi
   function choosePriceMode(mode: PriceMode) {
     try { localStorage.setItem(PRICE_MODE_STORAGE_KEY, mode); } catch {}
@@ -1492,7 +1500,6 @@ export function OrderPageContent({
     return (
       <div className="min-h-screen relative overflow-hidden bg-white flex flex-col"
         style={{ fontFamily: '"Satoshi", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
-        {renderPriceChooser()}
 
         {/* Dot-grid texture, fading toward edges */}
         <div className="absolute inset-0 pointer-events-none"
@@ -1578,20 +1585,27 @@ export function OrderPageContent({
 
             {/* CTA */}
             <div className="w-full anim-fade-up" style={{ animationDelay: '500ms' }}>
-              <button
-                onClick={openCatalog}
-                className="cta-shine group w-full flex items-center justify-center gap-2 py-4 rounded-xl text-white font-bold text-[15px] transition-all duration-200 active:scale-[0.98]"
-                style={{ background: '#E8491D', letterSpacing: '-0.01em', boxShadow: '0 10px 30px -8px rgba(232,73,29,0.55)' }}
-                onMouseEnter={e => (e.currentTarget.style.background = '#3DB851')}
-                onMouseLeave={e => (e.currentTarget.style.background = '#E8491D')}>
-                {priceMode === 'installment'
-                  ? (lang === 'uz' ? "Rasrochka uchun mahsulotlar ro'yxati" : 'Список товаров для рассрочки')
-                  : (lang === 'uz' ? "100% to'lov uchun mahsulotlar ro'yxati" : 'Список товаров для 100% оплаты')}
-                <ChevronRight size={17} className="cta-nudge transition-transform duration-200 group-hover:translate-x-1" />
-              </button>
+              {/* Ikki narx turi: mijoz qaysi birini bossa, katalog shu narxlarda ochiladi */}
+              <div className="grid grid-cols-2 gap-3">
+                {([
+                  { mode: 'full' as PriceMode, label: lang === 'uz' ? "100% to'lov" : 'Оплата 100%', color: '#E8491D', shadow: 'rgba(232,73,29,0.55)' },
+                  { mode: 'installment' as PriceMode, label: lang === 'uz' ? 'Rasrochka' : 'Рассрочка', color: '#3DB851', shadow: 'rgba(61,184,81,0.55)' },
+                ]).map(o => (
+                  <button key={o.mode}
+                    onClick={() => openCatalogWith(o.mode)}
+                    className="cta-shine group w-full flex flex-col items-center justify-center py-3.5 rounded-xl text-white transition-all duration-200 active:scale-[0.98]"
+                    style={{ background: o.color, letterSpacing: '-0.01em', boxShadow: `0 10px 30px -8px ${o.shadow}` }}>
+                    <span className="flex items-center gap-1.5 font-bold text-[15px]">
+                      {o.label}
+                      <ChevronRight size={17} className="cta-nudge transition-transform duration-200 group-hover:translate-x-1" />
+                    </span>
+                    <span className="text-[11px] font-medium text-white/85">{lang === 'uz' ? 'narxlari' : 'цены'}</span>
+                  </button>
+                ))}
+              </div>
 
-              <p className="text-center lg:text-left mt-4 text-[12px]" style={{ color: '#a3a3a8' }}>
-                {lang === 'uz' ? 'Katalogni ko\'rish uchun bosing' : 'Нажмите, чтобы открыть каталог'}
+              <p className="text-center mt-4 text-[12px]" style={{ color: '#a3a3a8' }}>
+                {lang === 'uz' ? "Narx turini tanlang — katalog shu narxlarda ochiladi" : 'Выберите тип цены — каталог откроется с этими ценами'}
               </p>
               <button onClick={() => { setHistoryBackView('landing'); setView('history'); }}
                 className="sm:hidden w-full mt-3 py-3 rounded-xl text-[14px] font-semibold"
