@@ -1426,12 +1426,12 @@ export function OrderPageContent({
     if (!priceModeReady || (priceMode && !priceChooserOpen)) return null;
     const options: { mode: PriceMode; title: string; desc: string; color: string; bg: string }[] = lang === 'uz'
       ? [
-          { mode: 'full', title: "100% to'lov", desc: "To'liq to'lovdagi narxlar", color: '#E8491D', bg: '#FFF0EB' },
-          { mode: 'installment', title: 'Rasrochka', desc: "Bo'lib to'lashdagi narxlar", color: '#3DB851', bg: '#E9F8EC' },
+          { mode: 'full', title: "100% to'lov", desc: "Bir yo'la to'liq to'lov", color: '#E8491D', bg: '#FFF0EB' },
+          { mode: 'installment', title: "Muddatli to'lov", desc: "25% oldindan, qolgani 1 oy ichida", color: '#3DB851', bg: '#E9F8EC' },
         ]
       : [
-          { mode: 'full', title: 'Оплата 100%', desc: 'Цены при полной оплате', color: '#E8491D', bg: '#FFF0EB' },
-          { mode: 'installment', title: 'Рассрочка', desc: 'Цены при оплате в рассрочку', color: '#3DB851', bg: '#E9F8EC' },
+          { mode: 'full', title: 'Оплата 100%', desc: 'Полная оплата сразу', color: '#E8491D', bg: '#FFF0EB' },
+          { mode: 'installment', title: 'Рассрочка', desc: '25% сразу, остаток в течение 1 месяца', color: '#3DB851', bg: '#E9F8EC' },
         ];
     return (
       <div className="fixed inset-0 z-[90] flex items-center justify-center px-4 bg-black/40 backdrop-blur-[2px]"
@@ -1588,8 +1588,8 @@ export function OrderPageContent({
               {/* Ikki narx turi: mijoz qaysi birini bossa, katalog shu narxlarda ochiladi */}
               <div className="grid grid-cols-2 gap-3">
                 {([
-                  { mode: 'full' as PriceMode, label: lang === 'uz' ? "100% to'lov" : 'Оплата 100%', color: '#E8491D', shadow: 'rgba(232,73,29,0.55)' },
-                  { mode: 'installment' as PriceMode, label: lang === 'uz' ? 'Rasrochka' : 'Рассрочка', color: '#3DB851', shadow: 'rgba(61,184,81,0.55)' },
+                  { mode: 'full' as PriceMode, label: lang === 'uz' ? "100% to'lov" : 'Оплата 100%', note: lang === 'uz' ? "to'liq to'lov" : 'полная оплата', color: '#E8491D', shadow: 'rgba(232,73,29,0.55)' },
+                  { mode: 'installment' as PriceMode, label: lang === 'uz' ? "Muddatli to'lov" : 'Рассрочка', note: lang === 'uz' ? '25% oldindan, qolgani 1 oyda' : '25% сразу, остаток за 1 мес.', color: '#3DB851', shadow: 'rgba(61,184,81,0.55)' },
                 ]).map(o => (
                   <button key={o.mode}
                     onClick={() => openCatalogWith(o.mode)}
@@ -1599,7 +1599,7 @@ export function OrderPageContent({
                       {o.label}
                       <ChevronRight size={17} className="cta-nudge transition-transform duration-200 group-hover:translate-x-1" />
                     </span>
-                    <span className="text-[11px] font-medium text-white/85">{lang === 'uz' ? 'narxlari' : 'цены'}</span>
+                    <span className="text-[11px] font-medium text-white/85">{o.note}</span>
                   </button>
                 ))}
               </div>
@@ -1932,7 +1932,7 @@ export function OrderPageContent({
                   background: '#fff',
                 }}
                 title={lang === 'uz' ? 'Narx turini almashtirish' : 'Сменить тип цены'}>
-                {priceMode === 'installment' ? (lang === 'uz' ? 'Rasrochka' : 'Рассрочка') : '100%'}
+                {priceMode === 'installment' ? (lang === 'uz' ? 'Muddatli' : 'Рассрочка') : '100%'}
               </button>
             )}
             <div className={`relative flex-shrink-0 ${activeOnboarding && onboardingStep === 'language' ? 'z-[70]' : ''}`}>
