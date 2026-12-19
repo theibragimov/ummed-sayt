@@ -268,6 +268,67 @@ function readPriceMode(): PriceMode | null {
   }
 }
 
+// ── Qidiruv: lotin/kirill farqsiz va kichik xatolarga chidamli ──
+// "Аспиратор" = "aspirator" = "asrator"; "Ходунок" = "xodunok" = "xadinok" = "hoduno"
+const CYR_TO_LAT: Record<string, string> = {
+  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'yo', ж: 'j', з: 'z', и: 'i', й: 'y',
+  к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f',
+  х: 'h', ц: 's', ч: 'ch', ш: 'sh', щ: 'sh', ъ: '', ы: 'i', ь: '', э: 'e', ю: 'yu', я: 'ya',
+  ў: 'o', қ: 'k', ғ: 'g', ҳ: 'h',
+};
+
+// Matnni "talaffuz" ko'rinishiga keltiradi: kirill → lotin, x/kh/h → h, o → a, e/y → i,
+// takroriy harflar bittaga, belgilar bo'sh joyga.
+function normalizeSearch(s: string): string {
+  return s.toLowerCase()
+    .replace(/['`ʻʼ‘’]/g, '')
+    .replace(/[а-яёўқғҳ]/g, ch => CYR_TO_LAT[ch] ?? ch)
+    .replace(/kh/g, 'h').replace(/x/g, 'h').replace(/ts/g, 's').replace(/ph/g, 'f').replace(/zh/g, 'j')
+    .replace(/c(?!h)/g, 'k').replace(/q/g, 'k').replace(/w/g, 'v')
+    .replace(/o/g, 'a').replace(/[ey]/g, 'i')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/([a-z])\1+/g, '$1')
+    .trim();
+}
+
+// So'z boshidan q ga mos kelish uchun eng kam tahrir soni (Levenshtein, prefiks bo'yicha)
+function prefixEditDistance(q: string, w: string): number {
+  let prev = Array.from({ length: w.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= q.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= w.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (q[i - 1] === w[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return Math.min(...prev);
+}
+
+function allowedSearchErrors(len: number): number {
+  return len < 4 ? 0 : len < 6 ? 1 : len < 10 ? 2 : 3;
+}
+
+// Mos kelmasa -1; aks holda ball (0 — aniq, kattaroq — taxminiy moslik)
+function searchScore(rawQuery: string, normQueryWords: string[], p: Product): number {
+  const raw = `${p.name} ${p.code} ${p.article || ''}`;
+  if (raw.toLowerCase().includes(rawQuery)) return 0;
+  const norm = normalizeSearch(raw);
+  const words = norm.split(' ');
+  let score = 1;
+  for (const qw of normQueryWords) {
+    if (norm.includes(qw)) continue;
+    const limit = allowedSearchErrors(qw.length);
+    let best = Infinity;
+    for (const w of words) {
+      best = Math.min(best, prefixEditDistance(qw, w));
+      if (best === 0) break;
+    }
+    if (best > limit) return -1;
+    score += best + 1;
+  }
+  return score;
+}
+
 function isNewArrivalProduct(p: Product): boolean {
   return p.categoryName.includes(NEW_ARRIVAL_CATEGORY_MARKER) || p.rootCategoryName.includes(NEW_ARRIVAL_CATEGORY_MARKER);
 }
@@ -1233,6 +1294,16 @@ export function OrderPageContent({
 
   // Savatga mahsulot qo'shilganda pastki panel "silkinib", ichidan yaltiroq o'tadi — e'tibor tortish uchun
   const cartBarRef = useRef<HTMLButtonElement>(null);
+  const priceCtaRef = useRef<HTMLDivElement>(null);
+  // Landingda tugma/havoladan boshqa joy bosilsa — narx tugmalarini silkitib, ularni bosishga undash
+  function nudgePriceButtons(e: React.MouseEvent) {
+    if ((e.target as HTMLElement).closest('button, a, input, textarea, select')) return;
+    const el = priceCtaRef.current;
+    if (!el) return;
+    el.classList.remove('cta-attention');
+    void el.offsetWidth; // animatsiyani qaytadan boshlash uchun
+    el.classList.add('cta-attention');
+  }
   const prevCartTotal = useRef(cartTotal);
   useEffect(() => {
     const el = cartBarRef.current;
@@ -1278,14 +1349,25 @@ export function OrderPageContent({
     // TOP 50 ko'rinishida — allaqachon eng ko'p sotilgandan kamayib boruvchi ketma-ket
     // tartibda tanlangan 50 ta mavjud mahsulot ustida qidiruv qilinadi
     const base = isTop50View ? top50DisplayList : products;
+    const q = search.trim().toLowerCase();
+    const normQueryWords = q ? normalizeSearch(q).split(' ').filter(Boolean) : [];
+    const scores = new Map<string, number>();
     const filtered = base.filter(p => {
       const matchCat = isTop50View
         || (selectedCat === UMMED_CAT_ID ? isUmmedProduct(p) : !selectedCat || !!(p.categoryId && selectedCatDescendants?.has(p.categoryId)));
-      const q = search.toLowerCase();
-      const matchSearch = !q || p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q)
-        || (p.article || '').toLowerCase().includes(q);
-      return matchCat && matchSearch;
+      if (!matchCat) return false;
+      if (!q) return true;
+      const s = searchScore(q, normQueryWords, p);
+      if (s < 0) return false;
+      scores.set(p.id, s);
+      return true;
     });
+    // Qidiruvda — eng aniq mos kelganlar birinchi
+    if (q) {
+      return [...filtered].sort((a, b) =>
+        (scores.get(a.id)! - scores.get(b.id)!)
+        || (isTop50View ? 0 : (b.discountPercent || 0) - (a.discountPercent || 0)));
+    }
     // Aksiyadagi (foizli chegirma) mahsulotlar doim eng birinchi;
     // "Barcha mahsulotlar" ko'rinishida — keyin boshqa chegirmali mahsulotlar
     if (!isTop50View) {
@@ -1499,6 +1581,7 @@ export function OrderPageContent({
         ];
     return (
       <div className="min-h-screen relative overflow-hidden bg-white flex flex-col"
+        onClick={nudgePriceButtons}
         style={{ fontFamily: '"Satoshi", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
 
         {/* Dot-grid texture, fading toward edges */}
@@ -1585,7 +1668,8 @@ export function OrderPageContent({
             {/* CTA */}
             <div className="w-full anim-fade-up" style={{ animationDelay: '500ms' }}>
               {/* Ikki narx turi: mijoz qaysi birini bossa, katalog shu narxlarda ochiladi */}
-              <div className="grid grid-cols-2 gap-3">
+              <div ref={priceCtaRef} className="grid grid-cols-2 gap-3"
+                onAnimationEnd={e => { if (e.target === e.currentTarget) e.currentTarget.classList.remove('cta-attention'); }}>
                 {([
                   { mode: 'full' as PriceMode, label: lang === 'uz' ? "100% to'lov" : 'Оплата 100%', note: lang === 'uz' ? "to'liq to'lov" : 'полная оплата', color: '#E8491D', shadow: 'rgba(232,73,29,0.55)' },
                   { mode: 'installment' as PriceMode, label: lang === 'uz' ? "Muddatli to'lov" : 'Рассрочка', note: lang === 'uz' ? '25% oldindan, qolgani 1 oyda' : '25% сразу, остаток за 1 мес.', color: '#3DB851', shadow: 'rgba(61,184,81,0.55)' },
