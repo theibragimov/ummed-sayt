@@ -155,6 +155,7 @@ export async function POST(req: NextRequest) {
     // Mijoz kirishda tanlagan narx turi (100% yoki rasrochka)
     if (body.priceMode === 'installment') parts.push('Narx turi: Rasrochka');
     else if (body.priceMode === 'full') parts.push('Narx turi: 100%');
+    else if (body.priceMode === 'retail') parts.push('Narx turi: Chakana (dona)');
     if (body.source === 'telegram') parts.unshift('Buyurtma: Telegram botdan');
     const description = parts.join(' | ');
 

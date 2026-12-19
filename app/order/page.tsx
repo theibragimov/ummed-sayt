@@ -253,10 +253,13 @@ const NEW_ARRIVAL_CATEGORY_MARKER = 'Новинки';
 
 // Narx turi: mijoz kirishda tanlaydi — 100% to'lov yoki rasrochka.
 // 'full' uchun bo'sh ID yuboriladi: server o'zi "Цена 100%" ni tanlaydi (avvalgi standart).
-type PriceMode = 'full' | 'installment';
+// 'retail' faqat /med-devices havolasida ishlatiladi (tanlash oynasida yo'q)
+type PriceMode = 'full' | 'installment' | 'retail';
 const PRICE_MODE_STORAGE_KEY = 'order-price-mode';
 const INSTALLMENT_PRICE_TYPE_ID = '20c8d4fe-959b-11ee-0a80-083400070914'; // MoySklad: "Цена рассрочка"
+const RETAIL_PRICE_TYPE_ID = 'a5390e7f-024e-11ef-0a80-0d770017ef60'; // MoySklad: "Цена Розничная"
 function priceTypeIdFor(mode: PriceMode): string {
+  if (mode === 'retail') return RETAIL_PRICE_TYPE_ID;
   return mode === 'installment' ? INSTALLMENT_PRICE_TYPE_ID : '';
 }
 function readPriceMode(): PriceMode | null {
@@ -973,9 +976,12 @@ function ProductCard({
 export function OrderPageContent({
   submitApiUrl = '/api/order/submit',
   requireCompanyAddress = false,
+  lockedPriceMode,
 }: {
   submitApiUrl?: string;
   requireCompanyAddress?: boolean;
+  // Berilsa: narx turi qat'iy (masalan /med-devices), tanlash/almashtirish ko'rsatilmaydi
+  lockedPriceMode?: PriceMode;
 }) {
   const [lang, setLang] = useState<Lang>('uz');
   const t = T[lang];
@@ -994,7 +1000,7 @@ export function OrderPageContent({
   const latestPtIdRef = useRef('');
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setPriceMode(readPriceMode());
+      setPriceMode(lockedPriceMode || readPriceMode());
       setPriceModeReady(true);
     }, 0);
     return () => window.clearTimeout(timer);
@@ -1193,12 +1199,12 @@ export function OrderPageContent({
   const openCatalog = useCallback(() => {
     setView('catalog');
     track('catalog_opened', { lang });
-    showCatalogFor(priceTypeIdFor(readPriceMode() || 'full'), true);
-  }, [showCatalogFor]);
+    showCatalogFor(priceTypeIdFor(lockedPriceMode || readPriceMode() || 'full'), true);
+  }, [showCatalogFor, lockedPriceMode]);
 
   // Landingdagi narx tugmalari: tanlovni saqlab, katalogni shu narxlarda ochadi
   function openCatalogWith(mode: PriceMode) {
-    try { localStorage.setItem(PRICE_MODE_STORAGE_KEY, mode); } catch {}
+    if (!lockedPriceMode) { try { localStorage.setItem(PRICE_MODE_STORAGE_KEY, mode); } catch {} }
     setPriceMode(mode);
     track('price_mode_selected', { mode, lang });
     openCatalog();
@@ -1668,12 +1674,13 @@ export function OrderPageContent({
             {/* CTA */}
             <div className="w-full anim-fade-up" style={{ animationDelay: '500ms' }}>
               {/* Ikki narx turi: mijoz qaysi birini bossa, katalog shu narxlarda ochiladi */}
-              <div ref={priceCtaRef} className="grid grid-cols-2 gap-3"
+              <div ref={priceCtaRef} className={`grid ${lockedPriceMode ? 'grid-cols-1' : 'grid-cols-2'} gap-3`}
                 onAnimationEnd={e => { if (e.target === e.currentTarget) e.currentTarget.classList.remove('cta-attention'); }}>
                 {([
                   { mode: 'full' as PriceMode, label: lang === 'uz' ? "100% to'lov" : 'Оплата 100%', note: lang === 'uz' ? "to'liq to'lov" : 'полная оплата', color: '#E8491D', shadow: 'rgba(232,73,29,0.55)' },
                   { mode: 'installment' as PriceMode, label: lang === 'uz' ? "Muddatli to'lov" : 'Рассрочка', note: lang === 'uz' ? '25% oldindan, qolgani 1 oyda' : '25% сразу, остаток за 1 мес.', color: '#3DB851', shadow: 'rgba(61,184,81,0.55)' },
-                ]).map(o => (
+                  { mode: 'retail' as PriceMode, label: lang === 'uz' ? 'Katalogni ochish' : 'Открыть каталог', note: lang === 'uz' ? 'chakana narxlar (dona)' : 'розничные цены (за штуку)', color: '#E8491D', shadow: 'rgba(232,73,29,0.55)' },
+                ]).filter(o => lockedPriceMode ? o.mode === lockedPriceMode : o.mode !== 'retail').map(o => (
                   <button key={o.mode}
                     onClick={() => openCatalogWith(o.mode)}
                     className="cta-shine group w-full flex flex-col items-center justify-center py-3.5 rounded-xl text-white transition-all duration-200 active:scale-[0.98]"
@@ -1687,9 +1694,9 @@ export function OrderPageContent({
                 ))}
               </div>
 
-              <p className="text-center mt-4 text-[12px]" style={{ color: '#a3a3a8' }}>
+              {!lockedPriceMode && <p className="text-center mt-4 text-[12px]" style={{ color: '#a3a3a8' }}>
                 {lang === 'uz' ? "Narx turini tanlang — katalog shu narxlarda ochiladi" : 'Выберите тип цены — каталог откроется с этими ценами'}
-              </p>
+              </p>}
               <button onClick={() => { setHistoryBackView('landing'); setView('history'); }}
                 className="sm:hidden w-full mt-3 py-3 rounded-xl text-[14px] font-semibold"
                 style={{ border: '1px solid rgba(0,0,0,0.1)', color: '#18181b', background: 'transparent' }}>
@@ -2007,7 +2014,7 @@ export function OrderPageContent({
             </div>
 
             {priceMode && (
-              <button onClick={() => setPriceChooserOpen(true)}
+              <button onClick={() => { if (!lockedPriceMode) setPriceChooserOpen(true); }}
                 className="px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] font-bold border ml-1 flex-shrink-0 whitespace-nowrap"
                 style={{
                   borderColor: priceMode === 'installment' ? '#3DB851' : '#E8491D',
@@ -2015,7 +2022,7 @@ export function OrderPageContent({
                   background: '#fff',
                 }}
                 title={lang === 'uz' ? 'Narx turini almashtirish' : 'Сменить тип цены'}>
-                {priceMode === 'installment' ? (lang === 'uz' ? 'Muddatli' : 'Рассрочка') : '100%'}
+                {priceMode === 'installment' ? (lang === 'uz' ? 'Muddatli' : 'Рассрочка') : priceMode === 'retail' ? (lang === 'uz' ? 'Chakana' : 'Розница') : '100%'}
               </button>
             )}
             <div className={`relative flex-shrink-0 ${activeOnboarding && onboardingStep === 'language' ? 'z-[70]' : ''}`}>
