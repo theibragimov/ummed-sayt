@@ -491,7 +491,7 @@ function CartQtyInput({ value, onChange }: { value: number; onChange: (v: number
 // ─── Product Row ──────────────────────────────────────────────────────────────
 
 function ProductRow({
-  product, cartQty, onAdd, onQtyChange, onImageClick, lang, isTop50, isNewArrival,
+  product, cartQty, onAdd, onQtyChange, onImageClick, lang, isTop50, isNewArrival, showZeroPrice = false,
 }: {
   product: Product;
   cartQty: number;
@@ -501,6 +501,7 @@ function ProductRow({
   lang: Lang;
   isTop50: boolean;
   isNewArrival: boolean;
+  showZeroPrice?: boolean;
 }) {
   const t = T[lang];
   const { base: baseName, variant } = getVariantDisplay(product);
@@ -578,7 +579,7 @@ function ProductRow({
 
       {/* Price + control */}
       <div className="flex-shrink-0 flex flex-col items-end gap-1.5">
-        {product.price > 0 && (
+        {(product.price > 0 || showZeroPrice) && (
           <div className="text-right">
             {product.oldPrice && (
               <p className="text-[11px] text-gray-400 line-through whitespace-nowrap leading-none mb-0.5">
@@ -804,7 +805,7 @@ function PromoBanner({ product, onOpenCategory }: { product: Product | null; onO
 // ─── Product Card (Grid View) ─────────────────────────────────────────────────
 
 function ProductCard({
-  product, cartQty, onAdd, onQtyChange, onImageClick, lang, isTop50, isNewArrival,
+  product, cartQty, onAdd, onQtyChange, onImageClick, lang, isTop50, isNewArrival, showZeroPrice = false,
 }: {
   product: Product;
   cartQty: number;
@@ -814,6 +815,7 @@ function ProductCard({
   lang: Lang;
   isTop50: boolean;
   isNewArrival: boolean;
+  showZeroPrice?: boolean;
 }) {
   const t = T[lang];
   const { base: baseName, variant } = getVariantDisplay(product);
@@ -918,7 +920,7 @@ function ProductCard({
         </div>
 
         <div className={`flex items-center justify-between gap-1 mt-auto ${product.discountPercent ? 'flex-wrap gap-y-2' : ''}`}>
-          {product.price > 0 ? (
+          {(product.price > 0 || showZeroPrice) ? (
             product.oldPrice ? (
               <div className="leading-tight min-w-0 flex-shrink">
                 <p className="text-[11px] font-semibold line-through" style={{ color: 'rgba(6,40,74,0.55)' }}>{fmtPrice(product.oldPrice)}</p>
@@ -1679,7 +1681,7 @@ export function OrderPageContent({
                 {([
                   { mode: 'full' as PriceMode, label: lang === 'uz' ? "100% to'lov" : 'Оплата 100%', note: lang === 'uz' ? "to'liq to'lov" : 'полная оплата', color: '#E8491D', shadow: 'rgba(232,73,29,0.55)' },
                   { mode: 'installment' as PriceMode, label: lang === 'uz' ? "Muddatli to'lov" : 'Рассрочка', note: lang === 'uz' ? '25% oldindan, qolgani 1 oyda' : '25% сразу, остаток за 1 мес.', color: '#3DB851', shadow: 'rgba(61,184,81,0.55)' },
-                  { mode: 'retail' as PriceMode, label: lang === 'uz' ? 'Katalogni ochish' : 'Открыть каталог', note: lang === 'uz' ? 'chakana narxlar (dona)' : 'розничные цены (за штуку)', color: '#E8491D', shadow: 'rgba(232,73,29,0.55)' },
+                  { mode: 'retail' as PriceMode, label: lang === 'uz' ? 'Katalogni ochish' : 'Открыть каталог', note: '', color: '#E8491D', shadow: 'rgba(232,73,29,0.55)' },
                 ]).filter(o => lockedPriceMode ? o.mode === lockedPriceMode : o.mode !== 'retail').map(o => (
                   <button key={o.mode}
                     onClick={() => openCatalogWith(o.mode)}
@@ -1689,7 +1691,7 @@ export function OrderPageContent({
                       {o.label}
                       <ChevronRight size={17} className="cta-nudge transition-transform duration-200 group-hover:translate-x-1" />
                     </span>
-                    <span className="text-[11px] font-medium text-white/85">{o.note}</span>
+                    {o.note && <span className="text-[11px] font-medium text-white/85">{o.note}</span>}
                   </button>
                 ))}
               </div>
@@ -2222,6 +2224,7 @@ export function OrderPageContent({
                     lang={lang}
                     isTop50={top50DisplaySet.has(p.id)}
                     isNewArrival={isNewArrivalProduct(p)}
+                    showZeroPrice={lockedPriceMode === 'retail'}
                   />
                 ))}
               </div>
@@ -2242,6 +2245,7 @@ export function OrderPageContent({
                       lang={lang}
                       isTop50={top50DisplaySet.has(p.id)}
                       isNewArrival={isNewArrivalProduct(p)}
+                      showZeroPrice={lockedPriceMode === 'retail'}
                     />
                   ))}
                 </div>

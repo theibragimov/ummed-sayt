@@ -160,6 +160,8 @@ export async function GET(req: NextRequest) {
     const variantNameMap: Record<string, string> = {};
     let priceMap: Record<string, number> = {};
     const useCustomPrice = !!selectedPriceType;
+    // Chakana narx turi (/med-devices): narxi kiritilmagan mahsulot boshqa narxga tushmasin — 0 bo'ladi
+    const isRetailPriceType = selectedPriceType?.id === 'a5390e7f-024e-11ef-0a80-0d770017ef60'; // "Цена Розничная"
 
     // Always fetch variants to get parentProductId mapping
     {
@@ -231,7 +233,7 @@ export async function GET(req: NextRequest) {
     const products = productIds
       .map(id => {
         const s = stockMap[id];
-        const basePrice = useCustomPrice ? (priceMap[id] || s.defaultPrice) : s.defaultPrice;
+        const basePrice = useCustomPrice ? (priceMap[id] || (isRetailPriceType ? 0 : s.defaultPrice)) : s.defaultPrice;
         const parentProductId = variantToProduct[id] || '';
         // Aksiya: foizli chegirma — narx shu yerda kamaytiriladi, savat va MoySklad'ga ham shu narx ketadi
         const promo = activePromo(id) || (parentProductId ? activePromo(parentProductId) : null);
